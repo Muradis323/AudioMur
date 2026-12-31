@@ -19,48 +19,271 @@ function pageTo(n){
  el('deck').hidden=n===1;el('effects').hidden=n===1
  if(n===1)player.pause()
  el('out').hidden=true
- if(n===2)scan()
+ if(n===2)scan();if(n!==1&&!el('pro').hidden)meter()
  draw()
 }
 tabs.forEach((b,i)=>b.onclick=()=>pageTo(i))
 const modes=['Чистый','Диктор','Бас','Кино','Мечеть','Аль-Харам','Студия','Робот']
-modes.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=icon(['wave','mic','bass','film','dome','hall','tune','robot'][i])+name;b.onclick=()=>{fx=i;raw=false;update()};el('presets').append(b)})
+modes.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=icon(['wave','mic','bass','film','dome','hall','tune','robot'][i])+name;b.onclick=()=>{usePatch({},name,[0,0,0,0,i,val("mix")])};el('presets').append(b)})
 for(const [id,title] of [['low','Низы'],['mid','Середина'],['high','Верхи'],['gain','Усиление']]){
  el('prefs').insertAdjacentHTML('beforeend','<label>'+title+'<input type="range" min="-12" max="12" value="0" id="'+id+'"><output id="'+id+'V">0 дБ</output></label>')
  el(id).oninput=()=>{raw=false;update()}
 }
-function graph(o,source,target){
- const filters=['lowshelf','peaking','highshelf'].map((type,i)=>{let b=o.createBiquadFilter();b.type=type;b.frequency.value=[170,1500,4800][i];return b})
- const [low,mid,high]=filters,amp=o.createGain(),mod=o.createGain(),depth=o.createGain(),osc=o.createOscillator(),wet=o.createGain(),cv=o.createConvolver(),sum=o.createGain(),limit=o.createDynamicsCompressor()
- osc.frequency.value=65;osc.connect(depth).connect(mod.gain);osc.start()
- source.connect(low).connect(mid).connect(high).connect(mod).connect(amp).connect(sum)
- amp.connect(cv).connect(wet).connect(sum)
- limit.threshold.value=-2;limit.ratio.value=14;limit.knee.value=1;limit.attack.value=.002;limit.release.value=.15
- sum.connect(limit).connect(target)
- let last=-1
+const groups=[
+ ['Фильтры и паузы','wave','Срез убирает низкий гул. Если пропадают тихие слоги, уменьши порог или глубину приглушения.',[
+ ['hp','Низкий срез',0,200,5,0,'Гц'],['hum','Сетевой гул',[0,50,60],0,0,0,'Гц'],['gate','Порог тишины',-70,-25,1,-52,'дБ'],['floor','Приглушение пауз',0,100,1,0,'%'],['releaseGate','Сглаживание',15,120,5,45,'мс']]],
+ ['Тембр голоса','mic','Теплота добавляет гармоники. Де-эссер смягчает резкие «с» и «ш».',[
+ ['warm','Теплота',0,100,1,0,'%'],['body','Плотность · 180 Гц',-8,8,.5,0,'дБ'],['box','Гулкость · 380 Гц',-9,6,.5,0,'дБ'],['clarity','Разборчивость · 3 кГц',-6,9,.5,0,'дБ'],['air','Воздух · 11 кГц',-6,9,.5,0,'дБ'],['ess','Де-эссер',0,100,1,0,'%'],['essHz','Частота де-эссера',4000,9500,250,6500,'Гц']]],
+ ['Эквалайзер · 10 полос','tune','Двойное касание названия возвращает исходное значение.',[31,63,125,250,500,1000,2000,4000,8000,16000].map((h,i)=>['band'+i,h<1000?h+' Гц':h/1000+' кГц',-12,12,.5,0,'дБ'])],
+ ['Компрессор и уровень','bass','Компрессор сглаживает перепады громкости. Следи за пиком на выходе и оставляй запас.',[
+ ['pre','Вход',-18,18,.5,0,'дБ'],['ratio','Сжатие',1,10,.5,1,': 1'],['threshold','Порог',-48,-4,1,-20,'дБ'],['attack','Атака',1,90,1,10,'мс'],['release','Восстановление',40,650,10,180,'мс'],['knee','Мягкость перехода',0,30,1,10,'дБ'],['makeup','Выход',-18,15,.5,0,'дБ'],['ceiling','Порог лимитера',-12,0,.5,-2,'дБ']]],
+ ['Реверберация','dome','Объём помещения. Небольшая задержка отделяет голос от отражений.',[
+ ['room','Уровень',0,100,1,0,'%'],['decay','Длина',.2,6,.1,1.8,'с'],['predelay','Предзадержка',0,150,1,28,'мс'],['tone','Яркость отражений',1000,16000,250,7000,'Гц']]],
+ ['Эхо','hall','Время между повторами и глубина затухания. Фильтр делает повторы мягче.',[
+ ['echo','Уровень',0,85,1,0,'%'],['delay','Интервал',45,1000,5,285,'мс'],['feedback','Обратная связь',0,78,1,27,'%'],['dark','Частота среза',800,12000,100,4700,'Гц']]],
+ ['Двойной голос и панорама','film','Вторая копия голоса слегка меняет задержку. Смешай её с основной для эффекта хора.',[
+ ['double','Дубль',0,75,1,0,'%'],['distance','Запаздывание',8,65,1,24,'мс'],['lfo','Модуляция',0,6,.1,1.8,'мс'],['speed','Скорость модуляции',.1,3,.1,.6,'Гц'],['pan','Панорама',-100,100,1,0,'%']]]
+]
+const settings=groups.flatMap(g=>g[3]),defaults=Object.fromEntries(settings.map(s=>[s[0],s[5]]))
+let p={...defaults},preset='',meterFrame,noiseWorker
+const patches={
+ 'Студийный вокал':{hp:75,body:1.5,box:-2,clarity:2,air:2,ess:44,ratio:3,threshold:-20,makeup:3,room:19,decay:1.6,predelay:40,double:7},
+ 'Тёплый баритон':{hp:60,body:3,box:-1.5,clarity:1.5,warm:30,ess:25,ratio:2.5,makeup:2,room:12,decay:1.1},
+ 'Чистая речь':{hp:90,floor:68,gate:-52,box:-2,clarity:2.5,ess:39,ratio:3,threshold:-22,makeup:3},
+ 'Вокал с эхом':{hp:75,box:-2,clarity:1.5,ratio:2,ess:32,makeup:2,echo:23,delay:345,feedback:35,room:22,decay:2.3,predelay:50},
+ 'Большой зал':{hp:65,box:-1.5,air:1,room:41,predelay:62,decay:4.3,tone:5750,echo:8,delay:175,feedback:19},
+ 'Мягкое чтение':{hp:70,body:1,box:-1,ess:28,ratio:1.5,room:17,decay:2.5,predelay:47,tone:5500},
+ 'Объёмный хор':{hp:80,air:2,double:39,lfo:3.3,speed:.8,distance:32,room:23,decay:2.1,ratio:2},
+ 'Радио':{hp:95,body:2,clarity:2,air:1,ess:50,ratio:5,threshold:-25,attack:4,release:110,warm:25,makeup:6}
+}
+function toneGraph(o,source,target){
+ const gain=(v=1)=>{let n=o.createGain();n.gain.value=v;return n}
+ const filter=(kind,hz,q=.707)=>{let n=o.createBiquadFilter();n.type=kind;n.frequency.value=hz;n.Q.value=q;return n}
+ const db=x=>10**(x/20)
+ const ms=x=>x*.001
+ const live=o===ctx
+ const set=(a,v)=>{if(live)a.setTargetAtTime(v,o.currentTime,.009);else a.value=v}
+ const original=gain(0),active=gain(),pre=gain(),trim=gain(),output=gain(),sum=gain()
+ source.connect(original).connect(target)
+ const hp=filter('highpass',20),notches=[1,2,3].map(()=>filter('peaking',50,22))
+ const eq=[...groups[2][3].map((_,i)=>filter('peaking',[31,63,125,250,500,1000,2000,4000,8000,16000][i],1.38)),
+ filter('peaking',180),filter('peaking',380,1.1),filter('peaking',3000),filter('highshelf',11000),
+ filter('lowshelf',170),filter('peaking',1500),filter('highshelf',4800)]
+ const join=(...ns)=>ns.reduce((a,b)=>a.connect(b))
+ const highpassed=gain(),unfiltered=gain()
+ source.connect(pre);join(pre,hp,highpassed,trim);join(pre,unfiltered,trim)
+ const gateGain=gain(),postEQ=join(trim,...notches,...eq)
+ function curve(fn,size=4097){
+  const n=o.createWaveShaper();n.curve=Float32Array.from({length:size},(_,i)=>fn(i*2/(size-1)-1));return n
+ }
+ // Rectified side chains control gain without processing audio on the UI thread.
+ function envelope(signal){
+  const lp=filter('lowpass',10,.5)
+  join(signal,curve(Math.abs),lp);return lp
+ }
+ const detector=envelope(pre),sense=gain(),amount=gain()
+ join(detector,sense,curve(x=>Math.max(0,Math.min(1,x))**2),amount,gateGain.gain)
+ join(postEQ,gateGain)
+ const essBand=filter('bandpass',6500,1.1),essShelf=filter('highshelf',6500),essAmount=gain(),sensitivity=gain(39)
+ join(gateGain,essBand)
+ join(envelope(essBand),sensitivity,curve(x=>Math.max(0,x)),essAmount,essShelf.gain)
+ gateGain.connect(essShelf)
+ const dry=gain(),warm=gain(0),mix=gain(),saturate=curve(x=>Math.tanh(2.4*x)/1.6)
+ join(essShelf,dry,mix);join(essShelf,saturate,warm,mix)
+ const comp=o.createDynamicsCompressor(),bypass=gain(),squash=gain(0),body=gain()
+ join(mix,comp,squash,body);join(mix,bypass,body)
+ const osc=o.createOscillator(),robot=gain(),mod=gain(0)
+ osc.frequency.value=68;osc.start();join(osc,mod,robot.gain);join(body,robot,sum)
+ const dl=o.createDelay(1.2),fb=gain(),low=filter('lowpass',4700),repeat=gain(0)
+ join(robot,dl,low,repeat,sum);join(low,fb,dl)
+ const delay=o.createDelay(.2),chorus=gain(0),lfo=o.createOscillator(),depth=gain(0)
+ lfo.start();join(lfo,depth,delay.delayTime);join(robot,delay,chorus,sum)
+ const cv=o.createConvolver(),wet=gain(0),early=o.createDelay(.2),tone=filter('lowpass',7000)
+ join(robot,early,cv,tone,wet,sum)
+ const pan=o.createStereoPanner(),lim=o.createDynamicsCompressor()
+ lim.ratio.value=20;lim.knee.value=0;lim.attack.value=.001;lim.release.value=.13
+ join(sum,output,pan,lim,active,target)
+ let length=0
  function apply(){
-  const m=raw?0:val('mix')/100,k=raw?0:fx
-  const p=[[0,0,0],[1,4,2],[9,0,-1],[5,1,2],[-1,1,0],[0,2,2],[2,2,4],[0,0,0]][k]
-  filters.forEach((f,i)=>f.gain.value=(raw?0:val(['low','mid','high'][i]))+p[i]*m)
-  depth.gain.value=k===7?m:0;mod.gain.value=1-depth.gain.value
-  amp.gain.value=raw?1:10**(val('gain')/20)
-  let t=[0,0,0,.65,1.8,3.8,.22,0][k]
-  if(k!==last&&t){let ir=o.createBuffer(2,Math.round(t*o.sampleRate),o.sampleRate),seed=7;for(let j=0;j<2;j++){let a=ir.getChannelData(j);for(let i=0;i<a.length;i++){seed=seed*16807%2147483647;a[i]=(seed/1073741824-1)*(1-i/a.length)**3}}cv.buffer=ir}
-  last=k;wet.gain.value=t?m*[0,0,0,.45,1.05,1.6,.24,0][k]:0
+  set(original.gain,raw?1:0);set(active.gain,raw?0:1)
+  const m=val('mix')/100,k=fx
+  set(pre.gain,db(p.pre));set(hp.frequency,p.hp||20);set(highpassed.gain,p.hp?1:0);set(unfiltered.gain,p.hp?0:1)
+  notches.forEach((f,i)=>{set(f.frequency,(p.hum||50)*(i+1));set(f.gain,p.hum?[-30,-20,-12][i]:0)})
+  set(detector.frequency,1000/p.releaseGate);set(sense.gain,1/db(p.gate));set(amount.gain,p.floor/100);set(gateGain.gain,1-p.floor/100)
+  const boosts=[[0,0,0],[1,4,2],[9,0,-1],[5,1,2],[-1,1,0],[0,2,2],[2,2,4],[0,0,0]][k]
+  const levels=[...eq.slice(0,10).map((_,i)=>p['band'+i]),p.body,p.box,p.clarity,p.air,...['low','mid','high'].map((key,i)=>val(key)+m*boosts[i])]
+  eq.forEach((b,i)=>set(b.gain,levels[i]))
+  set(essBand.frequency,p.essHz);set(essShelf.frequency,p.essHz*.83);set(essAmount.gain,-p.ess*.13)
+  set(warm.gain,p.warm/100);set(dry.gain,1-p.warm/100)
+  set(comp.attack,ms(p.attack));set(comp.release,ms(p.release));set(comp.knee,p.knee);set(comp.threshold,p.threshold);set(comp.ratio,p.ratio)
+  set(squash.gain,p.ratio>1?db(.5*p.threshold*(1-1/p.ratio)):0);set(bypass.gain,p.ratio>1?0:1)
+  set(robot.gain,k===7?1-m:1);set(mod.gain,k===7?m:0)
+  set(dl.delayTime,ms(p.delay));set(low.frequency,p.dark);set(fb.gain,p.feedback/100);set(repeat.gain,p.echo/100)
+  set(delay.delayTime,ms(p.distance));set(lfo.frequency,p.speed);set(depth.gain,ms(p.lfo));set(chorus.gain,p.double/100)
+  const time=p.room?p.decay:[0,0,0,.65,1.8,3.8,.22,0][k]
+  if(time&&time!==length){
+   length=time
+   const ir=o.createBuffer(2,Math.round(time*o.sampleRate),o.sampleRate)
+   let seed=7
+   for(let j=0;j<2;j++){const a=ir.getChannelData(j);for(let i=0;i<a.length;i++){seed=seed*16807%2147483647;a[i]=(seed/1073741824-1)*(1-i/a.length)**3}}
+   cv.buffer=ir
+  }
+  set(early.delayTime,ms(p.predelay));set(tone.frequency,p.tone)
+  set(wet.gain,p.room?p.room*.016:m*[0,0,0,.45,1.05,1.6,.24,0][k])
+  set(output.gain,db(p.makeup+val('gain')));set(pan.pan,p.pan/100);set(lim.threshold,p.ceiling)
  }
  apply();return apply
 }
+function refreshPro(){
+ for(const [k,,,,,,unit] of settings){
+  el('s_'+k).value=p[k];el('v_'+k).textContent=k==='hum'&&!p[k]?'Выкл.':k==='hp'&&!p[k]?'Выкл.':p[k]+' '+unit
+ }
+ for(const b of el('styles').children)b.classList.toggle('on',b.textContent===preset&&!raw)
+ el('ab').classList.toggle('on',raw);el('ab').textContent=raw?'Вернуть FX':'Оригинал'
+ el('proText').textContent=raw?'Сейчас звучит оригинал.':preset?'Звук · '+preset:'Выбери готовый звук или настрой каждый модуль отдельно.'
+}
+function usePatch(values={},name='',quick=[0,0,0,0,0,65]){
+ p={...defaults,...values};preset=name;raw=false
+ ;['low','mid','high','gain'].forEach((k,i)=>el(k).value=quick[i])
+ fx=quick[4];el('mix').value=quick[5];update()
+}
+function tip(s){el('note').textContent=s}
+for(const [title,ic,hint,options] of groups){
+ const d=document.createElement('details')
+ d.innerHTML='<summary>'+icon(ic)+title+'</summary><p>'+hint+'</p>'
+ for(const [key,name,min,max,step,v,unit] of options){
+  const area=document.createElement('div');area.className='setting'
+  area.innerHTML='<label for="s_'+key+'"><span>'+name+'</span><output id="v_'+key+'"></output></label>'
+  const field=document.createElement(Array.isArray(min)?'select':'input');field.id='s_'+key
+  if(Array.isArray(min))min.forEach(x=>field.add(new Option(x?x+' Гц':'Выкл.',x)))
+  else Object.assign(field,{type:'range',min,max,step})
+  field.value=v
+  function adjust(){p[key]=Number(field.value);preset='';raw=false;update()}
+  field.oninput=key==='decay'?()=>area.querySelector('output').textContent=field.value+' с':adjust
+  field.onchange=adjust
+  area.querySelector('label').ondblclick=()=>{field.value=v;adjust()}
+  area.append(field);d.append(area)
+ }
+ const reset=document.createElement('button');reset.textContent='Сбросить раздел';reset.className='mini bare'
+ reset.onclick=()=>{for(const [k] of options)p[k]=defaults[k];preset='';raw=false;update()}
+ d.append(reset);el('modules').append(d)
+}
+for(const [name,settings] of Object.entries(patches)){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>{usePatch(settings,name);tip('')};el('styles').append(b)
+}
+click('proToggle',()=>{
+ const open=el('pro').hidden;el('pro').hidden=!open
+ el('proToggle').setAttribute('aria-expanded',open)
+ el('effects').classList.toggle('proOpen',open)
+ if(open){refreshPro();meter();el('effects').scrollIntoView({block:'start',behavior:'smooth'})}
+})
+click('proPlay',toggle);click('ab',()=>{raw=!raw;update()})
+click('saveJump',()=>{el('master').open=true;el('master').scrollIntoView({block:'center',behavior:'smooth'})})
+click('bounce',()=>{if(raw){raw=false;update()}exportAudio(false,true)})
+click('proReset',()=>{usePatch();tip('Обработка сброшена.')})
+let bank=[]
+try{bank=JSON.parse(localStorage.getItem('audio-prof-v1')||'[]')}catch{}
+function renderBank(index=0){
+ el('saved').replaceChildren()
+ bank.forEach(({name},i)=>el('saved').add(new Option(name,i)))
+ if(!bank.length)el('saved').add(new Option('Пока нет профилей',0))
+ el('saved').value=index
+}
+function writeBank(index){try{localStorage.setItem('audio-prof-v1',JSON.stringify(bank))}catch{alert('Профиль доступен только до закрытия страницы.')}renderBank(index)}
+renderBank()
+click('storePatch',()=>{
+ const name=prompt('Имя настройки',preset||'Мой голос')?.trim().slice(0,55);if(!name)return
+ let idx=bank.findIndex(x=>x.name===name)
+ if(idx!==-1&&!confirm('Заменить настройки «'+name+'»?'))return
+ if(idx===-1)idx=bank.length
+ bank[idx]={name,values:{...p},quick:[val('low'),val('mid'),val('high'),val('gain'),fx,val('mix')]}
+ writeBank(idx)
+})
+click('recall',()=>{const x=bank[val('saved')];if(x)usePatch(x.values,x.name,x.quick);else alert('Сначала сохрани настройки.')})
+click('removePatch',()=>{const idx=val('saved');if(bank[idx]&&confirm('Удалить «'+bank[idx].name+'»?')){bank.splice(idx,1);writeBank(0)}})
+const samples=new Float32Array(1024)
+function meter(){
+ cancelAnimationFrame(meterFrame)
+ if(el('pro').hidden||page===1)return
+ let peak=0
+ if(analysis&&!player.paused){analysis.getFloatTimeDomainData(samples);for(let v of samples)peak=Math.max(peak,Math.abs(v))}
+ const level=20*Math.log10(peak)
+ el('reading').textContent=level>-85?level.toFixed(1)+' дБ':'— дБ'
+ el('peak').style.width=Math.max(0,Math.min(100,(level+60)/.6))+'%'
+ el('peak').style.background=level>=-1?'#ff657d':'#9ae6cd'
+ el('proPlay').textContent=player.paused?'Слушать':'Пауза'
+ if(!player.paused)meterFrame=requestAnimationFrame(meter)
+}
+player.addEventListener('play',meter);player.addEventListener('pause',meter)
+function tailTime(){
+ let reverb=p.room?p.decay:[0,0,0,.65,1.8,3.8,.22,0][fx]
+ let echo=p.echo?p.delay*.001*Math.ceil(Math.log(.002)/Math.log(Math.max(.001,p.feedback/100))):0
+ return Math.min(20,Math.max(reverb?reverb+p.predelay*.001:0,echo,p.double ? .08 : 0))
+}
+function normalizeBuffer(b){
+ let peak=0
+ for(let k=0;k<b.numberOfChannels;k++)for(const x of b.getChannelData(k))peak=Math.max(peak,Math.abs(x))
+ if(peak<.0001)return
+ const factor=.89125/peak
+ for(let k=0;k<b.numberOfChannels;k++){let a=b.getChannelData(k);for(let j=0;j<a.length;j++)a[j]*=factor}
+}
+click('learnLevel',async()=>{
+ if(!current)return pick()
+ job=true;controls();tip('Измеряю громкость и фон…')
+ try{
+  const b=await unlock().decodeAudioData(await current.file.arrayBuffer())
+  let a=b.getChannelData(0),win=Math.floor(b.sampleRate*.04),levels=[],peak=0
+  for(let i=0;i<a.length;i+=win){
+   let sum=0;for(let j=i;j<Math.min(i+win,a.length);j++){sum+=a[j]*a[j];peak=Math.max(peak,Math.abs(a[j]))}
+   levels.push(10*Math.log10(sum/win+1e-10))
+  }
+  if(peak<.0001)throw Error('Запись слишком тихая для анализа.')
+  levels.sort((a,b)=>a-b)
+  let quiet=levels[Math.floor(levels.length*.12)],loud=levels[Math.floor(levels.length*.9)]
+  const pre=Math.max(-18,Math.min(18,Math.round(-19-loud)))
+  const gate=Math.round(Math.max(-68,Math.min(-33,quiet+pre+5)))
+  usePatch({...patches['Чистая речь'],pre,gate,floor:loud-quiet>18?52:0,makeup:1},'Автонастройка речи')
+  tip('Пик исходника '+(20*Math.log10(peak)).toFixed(1)+' дБ. Вход '+(pre>0?'+':'')+pre+' дБ. '+(peak>=.999?'Возможна перегрузка микрофона.':'Сравни с оригиналом.'))
+ }catch(e){tip('Анализ не удался. '+e.message)}finally{job=false;controls()}
+})
+el('nr').oninput=()=>el('nrOut').textContent=val('nr')+'%'
+click('denoise',async()=>{
+ if(noiseWorker){noiseWorker.cancel();return}
+ if(!current)return pick()
+ const item=current,bar=el('noiseProgress'),msg=el('noiseMsg')
+ job=true;controls();player.pause();bar.hidden=false;bar.value=0;msg.textContent='Подготовка записи…'
+ try{
+  const converter=new OfflineAudioContext(1,1,48000)
+  let b=await converter.decodeAudioData(await item.file.arrayBuffer())
+  const channels=Array.from({length:Math.min(2,b.numberOfChannels)},(_,i)=>b.getChannelData(i).slice())
+  b=null
+  msg.textContent='Убираю фон…';el('denoise').disabled=false;el('denoise').textContent='Отменить очистку'
+  const cleaned=await new Promise((ok,no)=>{
+   const w=noiseWorker=new Worker('./clean.js',{type:'module'})
+   w.cancel=()=>no(Error('Очистка отменена.'))
+   w.onerror=()=>no(Error('Не запустился модуль RNNoise. Обнови приложение с интернетом.'))
+   w.onmessage=({data})=>{if(data.error)no(Error(data.error));else if(data.channels)ok(data.channels);else bar.value=data.progress}
+   w.postMessage({channels,amount:val('nr')/100},channels.map(a=>a.buffer))
+  })
+  noiseWorker.terminate();noiseWorker=null;el('denoise').disabled=true;msg.textContent='Сохраняю чистую копию…'
+  const blob=await encode({sampleRate:48000,numberOfChannels:cleaned.length,getChannelData:i=>cleaned[i]},'wav',0)
+  const file=new File([blob],item.name.replace(/\.[^.]*$/,'')+' — чистый.wav',{type:'audio/wav'})
+  await add([file]);result(file);el('keep').hidden=true
+  msg.textContent='Чистая копия выбрана в плеере. Оригинал остался в списке.'
+ }catch(e){msg.textContent=e.message}
+ finally{noiseWorker?.terminate();noiseWorker=null;job=false;controls();bar.hidden=true;el('denoise').textContent='Создать чистую копию'}
+})
 function update(){
  el('amt').textContent=val('mix')+'%';el('original').classList.toggle('on',raw)
  ;[...el('presets').children].forEach((b,i)=>b.classList.toggle('on',!raw&&i===fx))
  for(let k of ['low','mid','high','gain'])el(k+'V').textContent=val(k)+' дБ'
- chain?.()
+ chain?.();refreshPro()
 }
 el('mix').oninput=()=>{raw=false;update()}
 click('original',()=>{raw=!raw;update()})
-click('reset',()=>{raw=false;fx=0;for(let k of ['low','mid','high','gain'])el(k).value=0;el('mix').value=65;update()})
+click('reset',()=>{p={...defaults};preset='';raw=false;fx=0;for(let k of ['low','mid','high','gain'])el(k).value=0;el('mix').value=65;update()})
 function unlock(){
- if(!ctx){ctx=new AudioContext();input=ctx.createMediaElementSource(player);analysis=ctx.createAnalyser();analysis.fftSize=1024;analysis.connect(ctx.destination);chain=graph(ctx,input,analysis)}
+ if(!ctx){ctx=new AudioContext();input=ctx.createMediaElementSource(player);analysis=ctx.createAnalyser();analysis.fftSize=1024;analysis.connect(ctx.destination);chain=toneGraph(ctx,input,analysis)}
  if(ctx.state!=='running')ctx.resume()
  return ctx
 }
@@ -138,7 +361,7 @@ function draw(){
  g.clearRect(0,0,w,h);g.fillStyle='#353245';for(let j=1;j<12;j++)g.fillRect(w*j/12,0,.6,h)
  let spectrum=new Uint8Array(512);if(analysis&&!player.paused)analysis.getByteFrequencyData(spectrum)
  let grad=g.createLinearGradient(0,0,w,0);['#7057fd','#af85ff','#f2caff','#b08aff','#7965fc'].forEach((s,i)=>grad.addColorStop(i/4,s));g.fillStyle=grad
- for(let x=3;x<w;x+=4){let u=x/w,p=page===2&&peaks.length?peaks[Math.floor(u*peaks.length)]*1.6:!player.paused?spectrum[Math.floor(2+u*u*380)]/255:current?.015:(.22+.78*Math.sin(u*19+.6)**2)*(.23+.77*Math.abs(Math.sin(x*345.15)*Math.cos(x*7.9)));let r=Math.max(1.3,Math.min(1,p)*h*.43);g.fillRect(x,h/2-r,2.6,r*2)}
+ for(let x=3;x<w;x+=4){let u=x/w,p=page===2&&peaks.length?peaks[Math.floor(u*peaks.length)]*1.6:!player.paused?spectrum[Math.floor(2+u*u*380)]/255:current ? .015 :(.22+.78*Math.sin(u*19+.6)**2)*(.23+.77*Math.abs(Math.sin(x*345.15)*Math.cos(x*7.9)));let r=Math.max(1.3,Math.min(1,p)*h*.43);g.fillRect(x,h/2-r,2.6,r*2)}
  if(page===2&&d){g.fillStyle='#080916bb';g.fillRect(0,0,w*val('a')/d,h);g.fillRect(w*val('b')/d,0,w,h);g.fillStyle='#f9c5e1';for(let k of ['a','b'])g.fillRect(w*val(k)/d-1,0,2,h)}
  if(current){g.fillStyle='#ff8296';g.fillRect(f*w,0,2,h)}
 }
@@ -154,7 +377,7 @@ function result(file){
  el('out').scrollIntoView({block:'nearest'})
 }
 click('share',async()=>{try{await navigator.share({files:[output]})}catch(e){if(e.name!=='AbortError')say('Используй кнопку скачивания.')}})
-click('keep',async()=>{await add([output]);pageTo(0);say('Копия добавлена в плейлист.')})
+click('keep',async()=>{await add([output]);raw=true;update();pageTo(0);say('Копия добавлена в плейлист.')})
 let meterTimer
 click('rec',async()=>{
  if(rec){el('rec').disabled=true;if(rec.state==='recording')rec.stop();return}
@@ -163,7 +386,7 @@ click('rec',async()=>{
   player.pause();busyMic=true;controls();el('timer').textContent='00:00'
   const context=unlock()
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Нужен современный браузер с доступом к микрофону по HTTPS.')
-  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
+  const speak=el('micMode').value==='voice';stream=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:speak,echoCancellation:speak,noiseSuppression:speak}})
   let meter=context.createAnalyser();context.createMediaStreamSource(stream).connect(meter)
   const mimeType=['audio/mp4','audio/webm;codecs=opus','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported(t))
   rec=new MediaRecorder(stream,mimeType?{mimeType}:{});let parts=[],start=performance.now(),data=new Float32Array(meter.fftSize)
@@ -191,9 +414,9 @@ function encode(b,fmt,rate){
  w.postMessage({ch,sr:b.sampleRate,fmt,rate},ch.map(x=>x.buffer))
  })
 }
-async function exportAudio(trim){
+async function exportAudio(trim,master=false){
  if(!current)return pick()
- const item=current,fmt=trim?el('format').value:'mp3',rate=trim?192:val('rate'),process=!raw&&(trim||el('bake').checked)
+ const item=current,fmt=master?(el('masterFormat').value==='wav'?'wav':'mp3'):trim?el('format').value:'mp3',rate=master?val("masterFormat"):trim?192:val('rate'),process=!raw&&(master||trim||el('bake').checked)
  const start=trim?val('a'):0,end=trim?val('b'):Infinity
  if(end<=start)return say('Укажи конец позже начала.')
  job=true;controls();player.pause();stopAt=0;el('out').hidden=false;el('progress').hidden=false;el('readyFile').hidden=true
@@ -205,19 +428,27 @@ async function exportAudio(trim){
   if(len<=0)throw Error('Проверь границы фрагмента.')
   if(trim||process||![44100,48000].includes(b.sampleRate)){
    let sr=[44100,48000].includes(b.sampleRate)?b.sampleRate:44100
-   const o=new OfflineAudioContext(Math.min(b.numberOfChannels,2),Math.ceil(len*sr),sr)
+   const extra=master&&el('tail').checked?tailTime():0
+   const latency=process?Math.floor(sr*.006)*(p.ratio>1?2:1):0
+   const stereo=process&&(p.pan||p.room||[3,4,5,6].includes(fx))
+   const o=new OfflineAudioContext(stereo?2:Math.min(b.numberOfChannels,2),Math.ceil((len+extra)*sr)+latency,sr)
    const source=o.createBufferSource(),edge=o.createGain();source.buffer=b
-   if(process)graph(o,source,edge);else source.connect(edge)
-   if(trim&&el('fade').checked){const r=Math.min(.1,len/2);edge.gain.setValueAtTime(0,0);edge.gain.linearRampToValueAtTime(1,r);edge.gain.setValueAtTime(1,len-r);edge.gain.linearRampToValueAtTime(0,len)}
+   if(process)toneGraph(o,source,edge);else source.connect(edge)
+   if(trim&&el('fade').checked){const r=Math.min(.1,len/2);edge.gain.setValueAtTime(0,latency/sr);edge.gain.linearRampToValueAtTime(1,r+latency/sr);edge.gain.setValueAtTime(1,len-r+latency/sr);edge.gain.linearRampToValueAtTime(0,len+latency/sr)}
    edge.connect(o.destination);source.start(0,start,len);b=await o.startRendering()
+   if(latency){
+    const rendered=b
+    b={sampleRate:sr,numberOfChannels:rendered.numberOfChannels,getChannelData:i=>rendered.getChannelData(i).subarray(latency)}
+   }
   }
+  if(master&&el('normalize').checked)normalizeBuffer(b)
   el('job').textContent='Сохраняю '+fmt.toUpperCase();const blob=await encode(b,fmt,rate)
-  const name=item.name.replace(/\.[^.]*$/,'')+(trim?' — фрагмент':' — '+rate)+'.'+fmt
+  const name=item.name.replace(/\.[^.]*$/,'')+(master?' — мастер':trim?' — фрагмент':' — '+rate)+'.'+fmt
   result(new File([blob],name,{type:blob.type}))
  }catch(e){el('progress').hidden=true;el('job').textContent='Не удалось сохранить';el('message').textContent='Проверь формат и свободную память. '+e.message}
  finally{job=false;controls()}
 }
 click('convert',()=>exportAudio(false));click('saveTrim',()=>exportAudio(true))
 if('serviceWorker' in navigator){
- navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{el('offline').textContent='● Готово офлайн';el('offline').style.color='#98ebc7'}).catch(()=>el('offline').textContent='Офлайн-копия недоступна. Открой по HTTPS.')
+ let wasControlled=!!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange',()=>{if(wasControlled)el('offline').textContent='Обновление готово. Перезапусти приложение после сохранения.'});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{el('offline').textContent='● Готово офлайн';el('offline').style.color='#98ebc7'}).catch(()=>el('offline').textContent='Офлайн-копия недоступна. Открой по HTTPS.')
 }else el('offline').textContent='Для установки открой ссылку в Safari.'

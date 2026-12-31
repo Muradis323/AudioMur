@@ -1,0 +1,35 @@
+#proToggle{width:100%;margin:12px 0 0;background:#352c4e;color:#dfd3ff;border-color:#635087;padding:12px;line-height:1.3}
+#proToggle:after,#pro details>summary:after{content:'＋';margin-left:auto;color:#c6aeff;font-size:17px}
+#proToggle[aria-expanded=true]:after,#pro details[open]>summary:after{content:'−'}
+#pro{margin-top:12px;--mint:#9ae6cd}
+#pro details{margin-top:9px;padding:13px 15px;border-radius:15px;background:#15151f}
+#pro summary{color:#f5f2ff;font-weight:600;font-size:14px;cursor:pointer;min-height:26px}
+#pro summary::-webkit-details-marker{display:none}
+#pro summary svg{color:var(--a)}
+#pro .setting{margin-top:15px}
+#pro .setting label{margin:0}
+#pro output{font-variant-numeric:tabular-nums;font-size:13px}
+#pro input[type=range]{height:32px}
+#pro p{margin:9px 0;font-size:13px}
+#pro .row{gap:7px;flex-wrap:wrap}
+#pro select,#pro button{font-size:13px;padding:0 12px}
+#pro select{flex:1;max-width:100%}
+#pro .mainAction{width:100%;margin-top:10px}
+#pro .rack{position:sticky;top:0;z-index:3;background:#1b1b25;border-bottom:1px solid var(--edge);padding:10px 0}
+#pro .rack button{flex:1;white-space:nowrap}
+#pro .meter{height:6px;border-radius:5px;background:#363647;overflow:hidden;flex:1}
+#pro .meter div{height:100%;width:0;background:var(--mint)}
+#pro #reading{font:12px monospace;color:var(--mint);min-width:76px;text-align:right}
+#pro .meterRow{margin-top:12px}
+#pro .patches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
+#pro .patches button{font-weight:550;padding:9px 6px}
+#pro #proText,#pro #note{color:#c6bbdf;overflow-wrap:anywhere}
+#pro #note:empty{display:none}
+#pro .mini{min-height:34px}
+#pro progress{width:100%;accent-color:var(--a)}
+#pro .divider{height:1px;background:var(--edge);margin:14px 0}
+#pro .switch{justify-content:flex-start;line-height:1.4}
+#pro input[type=checkbox],#studio input{width:19px;height:19px;accent-color:var(--a)}
+#effects.proOpen>#presets,#effects.proOpen>#prefs,#effects.proOpen>label,#effects.proOpen>#mix{display:none}
+#message{overflow-wrap:anywhere}
+@media(max-width:440px){#pro .rack button{padding:0 6px}#proToggle{font-size:14px}#pro details{padding:12px}#pro .patches button{font-size:12px}}
