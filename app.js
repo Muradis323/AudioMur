@@ -449,6 +449,119 @@ async function exportAudio(trim,master=false){
  finally{job=false;controls()}
 }
 click('convert',()=>exportAudio(false));click('saveTrim',()=>exportAudio(true))
-if('serviceWorker' in navigator){
- let wasControlled=!!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange',()=>{if(wasControlled)el('offline').textContent='Обновление готово. Перезапусти приложение после сохранения.'});navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{el('offline').textContent='● Готово офлайн';el('offline').style.color='#98ebc7'}).catch(()=>el('offline').textContent='Офлайн-копия недоступна. Открой по HTTPS.')
-}else el('offline').textContent='Для установки открой ссылку в Safari.'
+// A waiting build can take over only when the editor is idle or the user requests it.
+const VERSION='4.1.0',updateText=message=>el('updateStatus').textContent=message
+const sw=navigator.serviceWorker,auto=el('autoUpdate')
+let reg,checking=false,interacted=false,requested=false,readyVersion='',switching=false,lastAttempt=0
+const readPref=k=>{try{return localStorage.getItem('mz:'+k)}catch{return null}}
+const writePref=(k,v)=>{try{localStorage.setItem('mz:'+k,v)}catch{}}
+auto.checked=readPref('auto')!=='off'
+function checkDate(){
+ const date=Number(readPref('lastUpdate'))
+ el('lastCheck').textContent=date?'Последняя проверка · '+new Date(date).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):''
+}
+checkDate()
+function panel(){
+ const opening=el('settingsBox').hidden
+ el('settingsBox').hidden=!opening
+ el('settingsBtn').classList.toggle('on',opening)
+ el('settingsBtn').setAttribute('aria-expanded',opening)
+}
+click('settingsBtn',panel)
+function blocked(){return busyMic||rec||job||!player.paused||!!noiseWorker}
+function safe(){return !blocked()&&!output&&!interacted&&document.visibilityState==='visible'}
+function banner(version){
+ readyVersion=version
+ el('updateInfo').textContent='Версия '+version+' загружена. Сохрани текущую работу перед обновлением.'
+ el('updatePanel').hidden=false
+ updateText('Новая версия готова к установке.')
+}
+function versionOf(worker){
+ if(!worker)return Promise.resolve('')
+ return new Promise(resolve=>{
+  const channel=new MessageChannel()
+  const finish=v=>{clearTimeout(timer);channel.port1.close();resolve(v)}
+  const timer=setTimeout(()=>finish(''),1800)
+  channel.port1.onmessage=e=>finish(e.data?.version||'')
+  try{worker.postMessage({type:'VERSION'},[channel.port2])}catch{finish('')}
+ })
+}
+function switchToNew(manual=false){
+ if(blocked())return updateText('Останови воспроизведение и дождись завершения обработки.')
+ if(manual&&(interacted||output)&&!confirm('Перезапустить приложение? Несохранённые изменения и результаты исчезнут. Плейлист и сохранённые профили останутся.'))return
+ if(!manual&&(!safe()||!auto.checked))return
+ if(reg?.waiting&&reg.waiting.state==='installed'){
+  requested=manual
+  reg.waiting.postMessage({type:'ACTIVATE'})
+ }else if(!switching){
+  switching=true
+  location.reload()
+ }
+}
+click('restart',()=>switchToNew(true))
+async function discovered(worker){
+ const v=await versionOf(worker)
+ if(!v||v===VERSION)return
+ banner(v)
+ if(auto.checked&&safe()&&readPref('reload')!==v){
+  writePref('reload',v)
+  switchToNew()
+ }
+}
+function observe(worker){
+ if(!worker)return
+ function state(){
+  if(worker.state==='installing')updateText('Загружаю обновление…')
+  if(worker.state==='installed'&&sw.controller)setTimeout(()=>discovered(reg.waiting||worker),50)
+  if(worker.state==='redundant'&&!readyVersion)updateText('Не удалось загрузить обновление. Прежняя версия сохранена.')
+ }
+ worker.addEventListener('statechange',state);state()
+}
+async function check(manual=false){
+ if(checking)return
+ if(!navigator.onLine){updateText('Нет интернета. Установленная версия доступна офлайн.');return}
+ if(!reg)return updateText('Подожди завершения установки. Открой приложение в Safari по HTTPS.')
+ if(!manual&&(!auto.checked||Date.now()-lastAttempt<60000))return
+ if(reg.waiting){await discovered(reg.waiting);return}
+ if(reg.installing){updateText('Загружаю файлы…');return}
+ checking=true;lastAttempt=Date.now();updateText('Проверяю обновления…')
+ try{
+  await reg.update()
+  writePref('lastUpdate',Date.now());checkDate()
+  if(reg.waiting)await discovered(reg.waiting)
+  else if(reg.installing)updateText('Сохраняю новую версию для работы офлайн…')
+  else if(readyVersion)banner(readyVersion)
+  else updateText('Установлена последняя версия · '+VERSION)
+ }catch{updateText('Сервер недоступен. Повтори проверку позже.')}
+ finally{checking=false}
+}
+click('checkUpdate',()=>check(true))
+auto.onchange=()=>{writePref('auto',auto.checked?'on':'off');if(auto.checked){lastAttempt=0;check()}else updateText('Автопроверка отключена. Браузер может обновить кеш при следующем запуске.')}
+for(const event of ['pointerdown','keydown','input'])document.addEventListener(event,e=>{if(!e.target.closest?.('#settingsBox,#settingsBtn,#updatePanel'))interacted=true},true)
+if(sw){
+ sw.addEventListener('controllerchange',async()=>{
+  const v=await versionOf(sw.controller)
+  if(!v||v===VERSION||switching)return
+  if(!blocked()&&(requested||auto.checked&&safe())){
+   switching=true;location.reload()
+  }else banner(v)
+ })
+ sw.register('./sw.js',{updateViaCache:'none'}).then(async r=>{
+  reg=r
+  r.addEventListener('updatefound',()=>observe(r.installing))
+  if(r.installing)observe(r.installing)
+  if(r.waiting)await discovered(r.waiting)
+  await sw.ready
+  el('offline').textContent='● Готово офлайн · '+VERSION
+  el('offline').style.color='#98ebc7'
+  const v=await versionOf(sw.controller)
+  if(v===VERSION)writePref('reload','')
+  if(v&&v!==VERSION)await discovered(sw.controller)
+  else if(auto.checked)check()
+  else updateText('Автопроверка отключена.')
+ }).catch(()=>{el('offline').textContent='Офлайн-копия недоступна.';updateText('Не удалось подключиться к обновлениям. Проверь интернет и открой сайт в Safari.')})
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
+ window.addEventListener('online',()=>{lastAttempt=0;check()})
+ window.addEventListener('offline',()=>updateText('Нет интернета. Повтори проверку при подключении.'))
+ setInterval(()=>{if(!document.hidden)check()},3600000)
+}else{el('offline').textContent='Для установки открой ссылку в Safari.';updateText('Обновления доступны по HTTPS.')}
