@@ -19,10 +19,24 @@
 #updatePanel button{flex:none}
 @media(max-width:415px){header{gap:4px}header .brand{gap:5px;font-size:18px}header .row{gap:6px}header #add{font-size:13px;padding:0 10px;gap:6px}}
 @media(max-width:355px){header #add svg{display:none}header .brand svg{width:23px}}
+#imports{margin-bottom:14px}#imports>.row button,#urlBox .row button{flex:1}
+#imports>.row button{background:#1b1b25;color:#d4c6ff;border-color:#393746}
+#imports>.row button.on{background:#393053;border-color:#947ce1}
+#urlBox{margin-top:9px;padding:14px 16px;background:#1b1b25;border:1px solid #393746;border-radius:16px}
+#urlBox label{margin:0 0 8px}#urlBox .row{margin-bottom:10px}
+#remoteURL{background:#101017;border:1px solid #444256;border-radius:11px;padding:11px;font-size:16px;flex:1}
+#urlBox #clearURL{flex:0 0 44px;font-size:21px;padding:0}
+#stream{display:block;width:100%;margin:12px auto;color-scheme:dark}
+#transfer,#localCopy{display:flex;align-items:center;gap:12px;margin:12px 0;flex-wrap:wrap}
+#received{min-width:0;flex:1;accent-color:var(--a)}
+#saveOriginal{display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:600}
+#external,#clipInfo:not(:empty){display:block;font-size:13px;margin-top:8px;color:#cdbbff}
+#linkInfo{overflow-wrap:anywhere}body.dragging main{outline:2px dashed var(--a);outline-offset:3px}
+@media(min-width:781px){#imports{max-width:660px}}@media(max-width:385px){#urlBox .row button{padding:0 5px;gap:5px}}
 </style><link rel="stylesheet" href="./pro.css"></head>
 <body><main>
 <header><div class="brand"><i data-i="logo"></i><div>Мурдал<span>ЗВУК</span></div></div><div class="row"><button aria-label="Настройки" aria-expanded="false" aria-controls="settingsBox" id="settingsBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.3"/><path d="M10 2h4l.6 2.5 2 .9 2.3-1.1 2.8 3.8-1.9 1.8v4.2l1.9 1.8-2.8 3.8-2.3-1.1-2 .9L14 22h-4l-.6-2.5-2-.9-2.3 1.1-2.8-3.8 1.9-1.8V9.9L2.3 8.1l2.8-3.8 2.3 1.1 2-.9Z"/></svg></button><button id="add" data-i="up" class="primary">Добавить</button></div></header><div id="settingsBox" hidden>
-<div class="row between"><h2>Настройки</h2><small id="build">Версия 4.1.0</small></div>
+<div class="row between"><h2>Настройки</h2><small id="build">Версия 4.2.0</small></div>
 <label for="autoUpdate">Автообновление<input id="autoUpdate" type="checkbox" checked></label>
 <p>Проверять при запуске и возвращении в приложение. Во время работы новая версия дождётся перезапуска.</p>
 <button id="checkUpdate" data-i="reset">Проверить обновления</button>
@@ -32,6 +46,21 @@
 <div class="row between" id="updatePanel" hidden><span id="updateInfo"></span><button id="restart" class="primary">Обновить</button></div>
 
 <nav><button data-i="play" class="on">Плеер</button><button data-i="mic">Запись</button><button data-i="cut">Обрезка</button><button data-i="down">Конвертер</button></nav>
+<div id="imports">
+<div class="row"><button id="pasteAudio"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3M8 12h8M8 16h6"/></svg>Вставить</button>
+<button id="byURL" aria-expanded="false" aria-controls="urlBox"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>По ссылке</button></div>
+<div id="urlBox" hidden>
+<label for="remoteURL">Прямая ссылка на аудио</label>
+<div class="row"><input type="url" id="remoteURL" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="https://…/запись.mp3"><button id="clearURL" aria-label="Очистить ссылку">×</button></div>
+<div class="row"><button class="primary" data-i="play" id="streamBtn">Слушать</button><button data-i="down" id="fetchBtn">Скачать</button></div>
+<audio id="stream" controls playsinline preload="none" hidden></audio>
+<div id="transfer" hidden><progress id="received"></progress><button id="cancelLink">Отменить</button></div>
+<p id="linkInfo" role="status">Для прослушивания нужен интернет. Скачай запись в плейлист, чтобы применять эффекты, редактировать и слушать офлайн.</p>
+<div id="localCopy" hidden><a id="saveOriginal" download>Сохранить в «Файлы»</a><button id="shareOriginal">Поделиться</button></div>
+<a id="external" target="_blank" rel="noopener noreferrer" hidden>Открыть источник ↗</a>
+</div>
+<small id="clipInfo" role="status"></small>
+</div>
 <audio id="audio" preload="metadata" playsinline></audio><input id="files" type="file" accept="audio/*,.m4a,.mp3,.aac,.wav,.ogg,.flac,.opus" hidden multiple>
 <div class="layout"><div class="stack">
 <section id="deck">
@@ -90,5 +119,5 @@
 <details id="prefs"><summary>Эквалайзер и громкость <span>＋</span></summary></details></section>
 </div>
 <div class="stack"><section><div class="row between"><h2>Плейлист <b id="count">0</b></h2><button id="more" class="bare" data-i="up">Файлы</button></div><div id="queue"></div><p>Копии хранятся в этом браузере. Важные записи сохрани в «Файлы».</p></section>
-<section><small id="offline">Подготовка офлайн-режима…</small><p style="margin-top:10px">На iPhone открой в Safari → «Поделиться» → «На экран Домой». Первый раз запусти с иконки при включённом интернете.</p><details><summary>О приложении</summary><p>МурдалЗВУК · 4.1.0. Очистка голоса через <a href="./RNNOISE-LICENSE.txt">RNNoise</a>. Файлы обрабатываются локально. Для MP3 используется <a href="./LAME-LICENSE.txt">LAME</a> · <a href="https://github.com/shijinyu/lamejs">lamejs</a> под LGPL.</p></details></section></div></div>
+<section><small id="offline">Подготовка офлайн-режима…</small><p style="margin-top:10px">На iPhone открой в Safari → «Поделиться» → «На экран Домой». Первый раз запусти с иконки при включённом интернете.</p><details><summary>О приложении</summary><p>МурдалЗВУК · 4.2.0. Очистка голоса через <a href="./RNNOISE-LICENSE.txt">RNNoise</a>. Файлы обрабатываются локально. Для MP3 используется <a href="./LAME-LICENSE.txt">LAME</a> · <a href="https://github.com/shijinyu/lamejs">lamejs</a> под LGPL.</p></details></section></div></div>
 </main><script src="./app.js"></script></body></html>

@@ -9,15 +9,16 @@ let current,ctx,input,analysis,chain,fx=0,raw=false,loop=false,shuffle=false,sto
 const db=new Promise((ok,no)=>{const r=indexedDB.open('AudioMur-3',1);r.onupgradeneeded=()=>r.result.createObjectStore('tracks',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=no})
 async function disk(op,...args){const d=await db;return new Promise((ok,no)=>{const t=d.transaction('tracks',op==='getAll'?'readonly':'readwrite'),q=t.objectStore('tracks')[op](...args);t.oncomplete=()=>ok(q.result);t.onabort=no})}
 function controls(){
- const blocked=job||busyMic
+ const blocked=job||busyMic||!!linkJob
  document.querySelectorAll('button,select,input').forEach(b=>b.disabled=blocked)
  if(rec)el('rec').disabled=false
+ if(linkJob)el('cancelLink').disabled=false
 }
 function pageTo(n){
  page=n;stopAt=0;tabs.forEach((b,i)=>b.classList.toggle('on',i===n))
  ;['studio','editor','converter'].forEach((k,i)=>el(k).hidden=n!==i+1)
  el('deck').hidden=n===1;el('effects').hidden=n===1
- if(n===1)player.pause()
+ if(n===1){player.pause();stream.pause();showLink(false)}
  el('out').hidden=true
  if(n===2)scan();if(n!==1&&!el('pro').hidden)meter()
  draw()
@@ -304,9 +305,10 @@ async function add(files){
  let added=Array.from(files,(file,i)=>({name:file.name,file,id:crypto.randomUUID(),date:Date.now()+i}))
  if(!added.length)return
  tracks.push(...added);select(added[0]);say('В плейлисте · '+tracks.length)
- try{for(let track of added)await disk('put',track)}catch{say('Не хватило хранилища. Новые файлы могут исчезнуть после закрытия.')}
+ try{for(let track of added)await disk('put',track);return true}catch{say('Не хватило хранилища. Новые файлы могут исчезнуть после закрытия.')}
 }
 function select(t,start=false){
+ stream.pause()
  player.pause();stopAt=0;peaks=[];current=t
  if(trackURL)URL.revokeObjectURL(trackURL)
  el('name').textContent=t?.name||'Добавь аудиофайл'
@@ -316,6 +318,190 @@ function select(t,start=false){
  list();draw()
 }
 const restored=disk('getAll').then(items=>{tracks.push(...items.sort((a,b)=>a.date-b.date));if(!current&&tracks.length)select(tracks[0]);else list()}).catch(()=>say('Плейлист работает до закрытия страницы.'))
+// Streams use a separate media element so servers that allow playback but not
+// cross-origin reads can still play without a silent Web Audio source.
+const stream=el('stream'),address=el('remoteURL'),info=t=>el('linkInfo').textContent=t
+let linkJob=null,remoteCopy=null,remoteBlob='',pasting=false
+const initialInfo=el('linkInfo').textContent
+stream.addEventListener('pause',()=>{el('streamBtn').innerHTML=icon('play')+'Слушать'})
+const audioExt=/\.(mp3|m4a|wav|flac|aac|ogg|opus|oga|webm|aiff?|caf|m4b|mp4|weba)$/i
+function importing(){return job||busyMic||!!rec||!!linkJob}
+function showLink(open=true){
+ el('urlBox').hidden=!open;el('byURL').classList.toggle('on',open)
+ el('byURL').setAttribute('aria-expanded',open)
+ if(!open)stream.pause()
+}
+function clearRemote(){
+ stream.pause()
+ if(stream.hasAttribute('src')){stream.removeAttribute('src');stream.load()}
+ stream.hidden=el('localCopy').hidden=el('external').hidden=true
+ el('external').removeAttribute('href')
+ if(remoteBlob)URL.revokeObjectURL(remoteBlob)
+ remoteCopy=null;remoteBlob='';el('saveOriginal').removeAttribute('href');info(initialInfo)
+}
+function setAddress(text){
+ if(page===1)pageTo(0)
+ showLink();clearRemote();address.value=text.trim()
+ info('Ссылка вставлена. Нажми «Слушать» или «Скачать».')
+}
+function urlValue(){
+ let u
+ try{u=new URL(address.value.trim())}catch{}
+ if(!u||!['https:','http:'].includes(u.protocol)||u.username||u.password){
+  info('Вставь полную прямую ссылку на аудиофайл, начинающуюся с https://');return
+ }
+ el('external').href=u.href
+ if(location.protocol==='https:'&&u.protocol==='http:'){
+  info('Нужна защищённая ссылка HTTPS. Можно открыть источник отдельно.');el('external').hidden=false;return
+ }
+ return u
+}
+click('byURL',()=>{showLink(el('urlBox').hidden);if(!el('urlBox').hidden&&!address.value)address.focus()})
+address.oninput=clearRemote
+address.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('streamBtn').click()}}
+click('clearURL',()=>{clearRemote();address.value='';address.focus()})
+player.addEventListener('play',()=>stream.pause())
+stream.onplay=()=>{
+ if(busyMic||job||rec){stream.pause();return}
+ player.pause();info('Онлайн-прослушивание. Для обработки и работы без сети нажми «Скачать».')
+}
+stream.onerror=()=>{
+ if(!stream.hasAttribute('src'))return
+ info('Браузер не смог открыть поток. Проверь адрес и формат. Нужна ссылка на сам звук, а не на страницу сайта.')
+ el('external').hidden=false
+}
+click('streamBtn',()=>{
+ const u=urlValue();if(!u)return
+ if(stream.src!==u.href){stream.src=u.href;stream.hidden=false}
+ if(!stream.paused){stream.pause();return}
+ player.pause();info('Подключаюсь к источнику…')
+ stream.play().catch(e=>{if(e.name==='NotAllowedError')info('Нажми ▶ на встроенном плеере.');else if(e.name!=='AbortError')stream.onerror()})
+})
+stream.onplaying=()=>{el('streamBtn').innerHTML=icon('pause')+'Пауза'}
+stream.onpause=stream.onended=()=>{el('streamBtn').innerHTML=icon('play')+'Слушать'}
+function audioName(original,type){
+ let name=(original||'').split(/[\\/]/).pop()
+ try{name=decodeURIComponent(name)}catch{}
+ name=name.replace(/[\x00-\x1f\\/:*?"<>|\u202a-\u202e\u2066-\u2069]/g,'_').trim().slice(0,160)
+ if(!name||name==='.'||name==='..')name='Аудио '+new Date().toLocaleDateString('ru-RU')
+ const ext={'audio/mpeg':'mp3','audio/mp3':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/aac':'aac','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/webm':'webm','audio/flac':'flac','audio/opus':'opus','video/mp4':'mp4'}[type]
+ return audioExt.test(name)?name:name+'.'+(ext||'audio')
+}
+function validateSound(file){
+ return new Promise((ok,no)=>{
+  const probe=new Audio(),url=URL.createObjectURL(file)
+  const finish=valid=>{
+   clearTimeout(timer);probe.onloadedmetadata=probe.onerror=null
+   probe.removeAttribute('src');probe.load();URL.revokeObjectURL(url)
+   valid?ok():no(Error('Не удалось прочитать аудио. Проверь формат и прямую ссылку.'))
+  }
+  const timer=setTimeout(()=>finish(false),20000)
+  probe.preload='metadata';probe.onloadedmetadata=()=>finish(true);probe.onerror=()=>finish(false);probe.src=url;probe.load()
+ })
+}
+async function getSound(u,signal){
+ const res=await fetch(u,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})
+ if(!res.ok)throw Error('Источник ответил кодом '+res.status+'. Проверь срок действия ссылки и доступ.')
+ const mime=(res.headers.get('Content-Type')||'').split(';')[0].toLowerCase().trim()
+ if(/^(text\/|image\/|application\/(json|xml|pdf|xhtml|javascript|.*mpegurl))/.test(mime)||mime.includes('mpegurl'))throw Error('Это страница или плейлист. Для скачивания нужна прямая ссылка на файл.')
+ const total=Number(res.headers.get('Content-Length')),bar=el('received')
+ const reader=res.body?.getReader()
+ let blob
+ if(reader){
+  let bytes=0,last=0,parts=[]
+  while(true){
+   const {done,value}=await reader.read();if(done)break
+   parts.push(value);bytes+=value.length
+   if(bytes-last>131072||bytes===total){last=bytes;if(total)bar.value=bytes/total;info('Загружено '+(bytes/1048576).toFixed(1)+' МБ'+(total?' из '+(total/1048576).toFixed(1)+' МБ':''))}
+  }
+  blob=new Blob(parts)
+ }else blob=await res.blob()
+ if(!blob.size)throw Error('Источник вернул пустой файл.')
+ const header=res.headers.get('Content-Disposition')||''
+ const name=header.match(/filename\*=UTF-8''([^;]+)/i)?.[1]||header.match(/filename="?([^";]+)/i)?.[1]||new URL(res.url||u.href).pathname.split('/').pop()
+ const type=/^audio\/[a-z\d.+-]+$/.test(mime)?mime:''
+ const filename=audioName(name,type||mime)
+ const guess={mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',aac:'audio/aac',webm:'audio/webm',mp4:'audio/mp4'}
+ const file=new File([blob],filename,{type:type||guess[filename.split('.').pop().toLowerCase()]||'application/octet-stream'})
+ info('Проверяю файл…');await validateSound(file)
+ return file
+}
+function importLock(){
+ el('transfer').hidden=!linkJob
+ for(const x of el('imports').querySelectorAll('button,input'))x.disabled=!!linkJob||busyMic||job
+ if(linkJob)el('cancelLink').disabled=false
+}
+click('cancelLink',()=>linkJob?.abort())
+click('fetchBtn',async()=>{
+ if(importing())return
+ const u=urlValue();if(!u)return
+ const ctrl=linkJob=new AbortController()
+ stream.pause();el('received').removeAttribute('value');importLock();controls()
+ info('Скачиваю аудио…');el('external').hidden=true
+ try{
+  const file=await getSound(u,ctrl.signal);await restored
+  if(ctrl.signal.aborted)return info('Загрузка отменена.')
+  player.pause();pageTo(0)
+  const stored=await add([file])
+  if(remoteBlob)URL.revokeObjectURL(remoteBlob)
+  remoteCopy=file;remoteBlob=URL.createObjectURL(file)
+  const a=el('saveOriginal');a.href=remoteBlob;a.download=file.name
+  el('shareOriginal').hidden=!navigator.canShare?.({files:[file]})
+  el('localCopy').hidden=false
+  info(file.name+' · '+(file.size/1048576).toFixed(2)+' МБ. '+(stored?'Сохранено в плейлисте офлайн. Нажми ▶ в основном плеере.':'В браузере нет места. Сохрани файл на устройство.'))
+ }catch(e){
+  if(ctrl.signal.aborted)return info('Загрузка отменена.')
+  el('external').hidden=false
+  info(e instanceof TypeError?'Нет связи или сайт не разрешает скачивание из плеера. Попробуй «Слушать» или открой источник.':e.message)
+ }finally{linkJob=null;controls()}
+})
+click('shareOriginal',async()=>{try{await navigator.share({files:[remoteCopy]})}catch(e){if(e.name!=='AbortError')info('Используй «Сохранить в Файлы».')}})
+function clipText(t){el('clipInfo').textContent=t}
+function pasteHelp(){
+ showLink();address.focus();address.select()
+ clipText('Удерживай поле и выбери «Вставить». Если iPhone не передаёт аудиофайл, нажми «Добавить» и выбери его в «Файлах».')
+}
+async function pasted(files,text=''){
+ if(importing())return
+ const valid=files.filter(f=>f.size&&(f.type.startsWith('audio/')||audioExt.test(f.name)))
+ clipText('')
+ if(valid.length){
+  interacted=true;stream.pause();showLink(false);await restored
+  if(page===1)pageTo(0)
+  const stored=await add(valid.map(f=>new File([f],audioName(f.name,f.type),{type:f.type})))
+  clipText(stored?'Добавлено в плейлист · '+valid.length:'Добавлено временно. Не удалось сохранить в браузере.')
+ }else if(/^https?:\/\//i.test(text.trim()))setAddress(text)
+ else pasteHelp()
+}
+document.addEventListener('paste',e=>{
+ if(importing()||!e.clipboardData)return
+ let files=[...e.clipboardData.files]
+ if(!files.length&&e.target===address)return
+ const text=e.clipboardData.getData('text/plain')||e.clipboardData.getData('text/uri-list')
+ if(!files.length&&!/^https?:\/\//i.test(text.trim()))return
+ e.preventDefault();pasted(files,text)
+})
+click('pasteAudio',async()=>{
+ if(pasting||importing())return
+ pasting=true
+ try{
+  if(navigator.clipboard?.read){
+   const items=await navigator.clipboard.read(),files=[]
+   let text=''
+   for(const item of items){
+    const type=item.types.find(t=>t.startsWith('audio/'))
+    if(type){const blob=await item.getType(type);files.push(new File([blob],blob.name||'',{type}))}
+    else if(item.types.includes('text/plain'))text=await (await item.getType('text/plain')).text()
+   }
+   await pasted(files,text)
+  }else if(navigator.clipboard?.readText)await pasted([],await navigator.clipboard.readText())
+  else pasteHelp()
+ }catch{pasteHelp()}finally{pasting=false}
+})
+document.addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('dragging')})
+document.addEventListener('dragleave',()=>document.body.classList.remove('dragging'))
+document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('dragging');if(!importing())pasted([...e.dataTransfer.files],e.dataTransfer.getData('text/plain'))})
+
 function pick(){el('files').value='';el('files').click()}
 click('add',pick);click('more',pick);el('files').onchange=async e=>{const batch=[...e.target.files];await restored;if(page===1)pageTo(0);await add(batch)}
 function duration(){return Number.isFinite(player.duration)?player.duration:0}
@@ -383,7 +569,7 @@ click('rec',async()=>{
  if(rec){el('rec').disabled=true;if(rec.state==='recording')rec.stop();return}
  let stream
  try{
-  player.pause();busyMic=true;controls();el('timer').textContent='00:00'
+  player.pause();el('stream').pause();busyMic=true;controls();el('timer').textContent='00:00'
   const context=unlock()
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Нужен современный браузер с доступом к микрофону по HTTPS.')
   const speak=el('micMode').value==='voice';stream=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:speak,echoCancellation:speak,noiseSuppression:speak}})
@@ -450,7 +636,7 @@ async function exportAudio(trim,master=false){
 }
 click('convert',()=>exportAudio(false));click('saveTrim',()=>exportAudio(true))
 // A waiting build can take over only when the editor is idle or the user requests it.
-const VERSION='4.1.0',updateText=message=>el('updateStatus').textContent=message
+const VERSION='4.2.0',updateText=message=>el('updateStatus').textContent=message
 const sw=navigator.serviceWorker,auto=el('autoUpdate')
 let reg,checking=false,interacted=false,requested=false,readyVersion='',switching=false,lastAttempt=0
 const readPref=k=>{try{return localStorage.getItem('mz:'+k)}catch{return null}}
@@ -468,7 +654,7 @@ function panel(){
  el('settingsBtn').setAttribute('aria-expanded',opening)
 }
 click('settingsBtn',panel)
-function blocked(){return busyMic||rec||job||!player.paused||!!noiseWorker}
+function blocked(){return !!linkJob||pasting||!stream.paused||busyMic||rec||job||!player.paused||!!noiseWorker}
 function safe(){return !blocked()&&!output&&!interacted&&document.visibilityState==='visible'}
 function banner(version){
  readyVersion=version
