@@ -474,7 +474,7 @@ async function pasted(files,text=''){
  else pasteHelp()
 }
 document.addEventListener('paste',e=>{
- if(importing()||!e.clipboardData)return
+ if(document.querySelector("dialog[open]")||importing()||!e.clipboardData)return
  let files=[...e.clipboardData.files]
  if(!files.length&&e.target===address)return
  const text=e.clipboardData.getData('text/plain')||e.clipboardData.getData('text/uri-list')
@@ -636,7 +636,7 @@ async function exportAudio(trim,master=false){
 }
 click('convert',()=>exportAudio(false));click('saveTrim',()=>exportAudio(true))
 // A waiting build can take over only when the editor is idle or the user requests it.
-const VERSION='4.2.0',updateText=message=>el('updateStatus').textContent=message
+const VERSION='4.3.0',updateText=message=>el('updateStatus').textContent=message
 const sw=navigator.serviceWorker,auto=el('autoUpdate')
 let reg,checking=false,interacted=false,requested=false,readyVersion='',switching=false,lastAttempt=0
 const readPref=k=>{try{return localStorage.getItem('mz:'+k)}catch{return null}}
@@ -654,7 +654,7 @@ function panel(){
  el('settingsBtn').setAttribute('aria-expanded',opening)
 }
 click('settingsBtn',panel)
-function blocked(){return !!linkJob||pasting||!stream.paused||busyMic||rec||job||!player.paused||!!noiseWorker}
+function blocked(){return !!document.querySelector("dialog[open]")||!!linkJob||pasting||!stream.paused||busyMic||rec||job||!player.paused||!!noiseWorker}
 function safe(){return !blocked()&&!output&&!interacted&&document.visibilityState==='visible'}
 function banner(version){
  readyVersion=version

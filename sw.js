@@ -1,5 +1,5 @@
-const version='4.2.0',name='audiomur-player-'+version
-const files=['./','./index.html','./app.js','./pro.css','./clean.js','./rnnoise.js','./rnnoise.wasm','./RNNOISE-LICENSE.txt','./encode.js','./lame.js','./LAME-LICENSE.txt','./manifest.webmanifest','./icon.png']
+const version='4.3.0',name='audiomur-player-'+version
+const files=['./','./index.html','./app.js','./instruments.js','./instruments.css','./pro.css','./clean.js','./rnnoise.js','./rnnoise.wasm','./RNNOISE-LICENSE.txt','./encode.js','./lame.js','./LAME-LICENSE.txt','./manifest.webmanifest','./icon.png']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const store=await caches.open(name)
  await store.addAll(files.map(f=>new Request(new URL(f+'?release='+version,self.registration.scope),{cache:'reload'})))

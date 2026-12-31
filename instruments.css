@@ -1,0 +1,33 @@
+#newTools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+#newTools button{background:#242036;color:#dccfff;border-color:#494063;padding:0 4px;gap:6px}
+body:has(dialog[open]){overflow:hidden}
+dialog{background:#191923;color:inherit;border:1px solid #444154;border-radius:22px;padding:18px}
+dialog::backdrop{background:#07070cdc}
+#speechBox{width:min(94vw,520px);max-width:96vw}
+#speechBox textarea,#voicesList{display:block;width:100%;margin:14px 0;background:#101018;color:white;font:16px/1.5 system-ui;border:1px solid #434359;border-radius:13px;padding:10px}
+#scriptText{height:clamp(100px,25dvh,260px);resize:vertical}
+#speechParams label{display:grid;grid-template-columns:74px 1fr 56px;font-size:13px;min-height:44px}
+#speechParams output{text-align:right}
+#speechInfo{margin:12px 0}
+#speechBox .row button{padding:0 10px}
+#speakNow{flex:1}
+#keysBox{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;height:100dvh;background:#101018;border:0;border-radius:0;overflow:hidden}
+#rig{--padX:max(10px,env(safe-area-inset-left),env(safe-area-inset-right));--padY:max(6px,env(safe-area-inset-top));width:100%;height:100%;padding:var(--padY) var(--padX) max(9px,env(safe-area-inset-bottom));display:grid;grid-template-rows:auto minmax(70px,1fr) auto minmax(94px,2fr);gap:6px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:linear-gradient(165deg,#262537,#11111c 64%);container-type:size}
+@media(orientation:portrait){#rig{width:100vh;width:100dvh;height:100vw;transform:rotate(90deg) translateY(-100%);transform-origin:top left;padding:7px max(12px,env(safe-area-inset-top),env(safe-area-inset-bottom))}}
+#rig button{font-size:clamp(11px,1.7cqw,15px);padding:0 1.4cqw;min-height:clamp(32px,10cqh,48px);border-radius:10px;white-space:nowrap;touch-action:none}
+.rack,#keyBar,#knobs{display:flex;align-items:center;gap:1cqw}
+.rack strong{margin-right:auto;letter-spacing:1px;font-size:1.9cqw}
+#mixRec,#sampleRec{color:#ff879d}
+#rig .hot{background:#c03656;color:white}
+#keysInfo{flex:1;font-size:clamp(11px,1.7cqw,15px);color:#c5c0db;overflow-wrap:anywhere;line-height:1.15}
+#knobs{justify-content:space-evenly}
+#rig .dial{display:grid;gap:2px;justify-items:center;align-content:center;background:none;border:0;font-size:clamp(10px,1.6cqw,14px);color:#ddd9ee;cursor:ns-resize;font-variant-numeric:tabular-nums}
+.dial i{display:block;width:clamp(28px,min(9cqw,18cqh),86px);aspect-ratio:1;border-radius:50%;background:conic-gradient(from 220deg,#b99eff var(--arc),#48445f 0 280deg,transparent 0);padding:3px}
+.dial i:before{content:"";display:block;width:100%;height:100%;border-radius:50%;background:linear-gradient(#fff,#fff) center 12%/3px 24% no-repeat,radial-gradient(circle,#414156,#191925);transform:rotate(calc(var(--arc) - 140deg));box-shadow:0 3px 6px #0008}
+#keyboard{position:relative;display:flex;gap:2px;border-top:4px solid #9668f6;background:#090912}
+#keyboard .note{flex:1;align-items:flex-end;padding:0 0 1.5cqh;background:linear-gradient(#bab8ca,#fff 60%,#dfdeeb);color:#434052;border:0;border-radius:0 0 8px 8px;box-shadow:inset 0 -5px #aba9ba;position:relative;font-size:1.65cqw}
+#keyboard .black{position:absolute;top:0;width:5.1%;height:61%;z-index:2;background:linear-gradient(#0b0b12,#252532);box-shadow:inset 0 -6px #090910,0 6px 6px #0006;color:#ddd9f8;font-size:1.45cqw}
+#keyboard .loaded:after{content:"";position:absolute;bottom:32%;background:#21d4ab;border-radius:5px;width:9px;height:9px;box-shadow:0 0 5px #21d4ab}
+#keyboard .chosen{outline:3px solid #ad7aff;outline-offset:-4px}
+#keyboard .down{background:#c3a9ff;color:#241e32;transform:translateY(3px)}
+@container(max-width:650px){.rack strong{display:none}.rack{justify-content:space-between}#rig button{padding:0 6px}#dialReset{display:none}}
