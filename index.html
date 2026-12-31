@@ -36,7 +36,7 @@
 </style><link rel="stylesheet" href="./pro.css"><link rel="stylesheet" href="./instruments.css"></head>
 <body><main>
 <header><div class="brand"><i data-i="logo"></i><div>Мурдал<span>ЗВУК</span></div></div><div class="row"><button aria-label="Настройки" aria-expanded="false" aria-controls="settingsBox" id="settingsBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.3"/><path d="M10 2h4l.6 2.5 2 .9 2.3-1.1 2.8 3.8-1.9 1.8v4.2l1.9 1.8-2.8 3.8-2.3-1.1-2 .9L14 22h-4l-.6-2.5-2-.9-2.3 1.1-2.8-3.8 1.9-1.8V9.9L2.3 8.1l2.8-3.8 2.3 1.1 2-.9Z"/></svg></button><button id="add" data-i="up" class="primary">Добавить</button></div></header><div id="settingsBox" hidden>
-<div class="row between"><h2>Настройки</h2><small id="build">Версия 4.3.0</small></div>
+<div class="row between"><h2>Настройки</h2><small id="build">Версия 4.4.0</small></div>
 <label for="autoUpdate">Автообновление<input id="autoUpdate" type="checkbox" checked></label>
 <p>Проверять при запуске и возвращении в приложение. Во время работы новая версия дождётся перезапуска.</p>
 <button id="checkUpdate" data-i="reset">Проверить обновления</button>
@@ -49,7 +49,18 @@
 <div id="newTools">
 <button id="textOpen"><svg viewBox="0 0 24 24"><path d="M3 7V4h12v3M9 4v16m-4 0h8m2-11q3 3 0 6m4-9q5 6 0 12"/></svg>Озвучка текста</button>
 <button id="keysOpen"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 12v8m6-8v8M9 4v8m6-8v8" stroke-width="2.5"/></svg>Пианино</button>
+<button id="liveOpen" data-i="mic">Живой микрофон</button>
 </div>
+<dialog id="monitorBox" aria-label="Живой микрофон">
+<div class="row between"><h2>Живой микрофон</h2><button id="liveExit" aria-label="Закрыть микрофон">✕</button></div>
+<p>Надень наушники и убавь громкость телефона. Через динамик может появиться свист. Для меньшей задержки лучше проводные наушники.</p>
+<meter id="liveMeter" aria-label="Входящий звук" min="0" max="1" value="0"></meter>
+<label>Громкость<input id="liveVol" type="range" min="0" max="100" value="15"><output>15%</output></label>
+<label>Эхо<input id="liveEcho" type="range" min="0" max="60" value="0"><output>0%</output></label>
+<label>Задержка эха<input id="liveDelay" type="range" min="60" max="650" value="240"><output>240 мс</output></label>
+<p id="liveStatus" role="status">Ты услышишь себя в наушниках. Запись не сохраняется.</p>
+<button id="liveToggle" class="primary" data-i="mic">Включить микрофон</button>
+</dialog>
 <dialog id="speechBox" aria-label="Озвучка текста">
 <div class="row between"><h2>Озвучка текста</h2><button id="speechExit" aria-label="Закрыть озвучку">✕</button></div>
 <textarea id="scriptText" placeholder="Напиши или вставь текст…" aria-label="Текст для озвучки" dir="auto" maxlength="12000"></textarea>
@@ -61,14 +72,14 @@
 <dialog id="keysBox" aria-label="Пианино">
 <div id="rig">
 <div class="rack">
-<strong>МУРДАЛ <b>20</b></strong>
+<button id="voiceMic" data-i="mic">Микрофон</button>
 <button id="arm">Звуки клавиш</button><button id="holdKey" aria-pressed="false">Педаль</button><button id="mixRec">● Запись игры</button>
 <button id="silence">Стоп</button><button id="keysExit" aria-label="Закрыть пианино">✕</button>
 </div>
 <div id="knobs"></div>
 <div id="keyBar"><span id="keysInfo" role="status"></span>
 <button id="sampleRec" hidden>● Записать</button><button id="loadSample" hidden>Файл</button><input id="soundFile" type="file" accept="audio/*,.m4a,.mp3,.wav" hidden><button id="removeSample" hidden>Вернуть ноту</button>
-<button id="dialReset">Сброс ручек</button></div>
+<meter id="voiceLevel" aria-label="Уровень микрофона" min="0" max="1" hidden></meter><button id="voiceMode" hidden>Мой звук</button><button id="useTrack">Из трека</button><button id="dialReset">Сброс ручек</button></div>
 <div id="keyboard"></div>
 </div>
 </dialog>
@@ -145,5 +156,5 @@
 <details id="prefs"><summary>Эквалайзер и громкость <span>＋</span></summary></details></section>
 </div>
 <div class="stack"><section><div class="row between"><h2>Плейлист <b id="count">0</b></h2><button id="more" class="bare" data-i="up">Файлы</button></div><div id="queue"></div><p>Копии хранятся в этом браузере. Важные записи сохрани в «Файлы».</p></section>
-<section><small id="offline">Подготовка офлайн-режима…</small><p style="margin-top:10px">На iPhone открой в Safari → «Поделиться» → «На экран Домой». Первый раз запусти с иконки при включённом интернете.</p><details><summary>О приложении</summary><p>МурдалЗВУК · 4.3.0. Очистка голоса через <a href="./RNNOISE-LICENSE.txt">RNNoise</a>. Файлы обрабатываются локально. Для MP3 используется <a href="./LAME-LICENSE.txt">LAME</a> · <a href="https://github.com/shijinyu/lamejs">lamejs</a> под LGPL.</p></details></section></div></div>
+<section><small id="offline">Подготовка офлайн-режима…</small><p style="margin-top:10px">На iPhone открой в Safari → «Поделиться» → «На экран Домой». Первый раз запусти с иконки при включённом интернете.</p><details><summary>О приложении</summary><p>МурдалЗВУК · 4.4.0. Очистка голоса через <a href="./RNNOISE-LICENSE.txt">RNNoise</a>. Файлы обрабатываются локально. Для MP3 используется <a href="./LAME-LICENSE.txt">LAME</a> · <a href="https://github.com/shijinyu/lamejs">lamejs</a> под LGPL.</p></details></section></div></div>
 </main><script src="./app.js"></script><script src="./instruments.js"></script></body></html>

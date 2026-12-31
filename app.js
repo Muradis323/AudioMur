@@ -636,7 +636,7 @@ async function exportAudio(trim,master=false){
 }
 click('convert',()=>exportAudio(false));click('saveTrim',()=>exportAudio(true))
 // A waiting build can take over only when the editor is idle or the user requests it.
-const VERSION='4.3.0',updateText=message=>el('updateStatus').textContent=message
+const VERSION='4.4.0',updateText=message=>el('updateStatus').textContent=message
 const sw=navigator.serviceWorker,auto=el('autoUpdate')
 let reg,checking=false,interacted=false,requested=false,readyVersion='',switching=false,lastAttempt=0
 const readPref=k=>{try{return localStorage.getItem('mz:'+k)}catch{return null}}

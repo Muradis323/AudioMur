@@ -31,3 +31,20 @@ dialog::backdrop{background:#07070cdc}
 #keyboard .chosen{outline:3px solid #ad7aff;outline-offset:-4px}
 #keyboard .down{background:#c3a9ff;color:#241e32;transform:translateY(3px)}
 @container(max-width:650px){.rack strong{display:none}.rack{justify-content:space-between}#rig button{padding:0 6px}#dialReset{display:none}}
+#rig .rack{justify-content:space-between}
+#rig .rack button{padding:0 1cqw;gap:4px}
+#voiceMic:not(.hot){background:#bca2ff;color:#181322}
+#voiceMode.on{color:#61f3cf;border-color:#339881;background:#133e39}
+#voiceLevel{width:24cqw;height:22px}
+#keyboard.pitched .loaded:after{display:none}
+#keyboard.pitched .root:after{content:"";display:block;position:absolute;bottom:32%;background:#21d4ab;border-radius:6px;width:50%;height:6px}
+#keyboard.pitched{border-color:#21d4ab}
+@container(max-width:710px){#voiceMic svg{display:none}#rig .rack button{font-size:clamp(10px,1.85cqw,13px);padding:0 .7cqw}}
+#liveOpen{grid-column:1/-1}
+#monitorBox{width:min(94vw,480px);max-width:96vw}
+#monitorBox label{display:grid;grid-template-columns:104px 1fr 58px;font-size:13px;min-height:48px}
+#monitorBox output{text-align:right}
+#monitorBox p{margin:14px 0}
+#liveMeter,#liveToggle{width:100%;display:block}
+#liveToggle{display:flex}
+#liveToggle.hot{color:white;background:#ad284c}
